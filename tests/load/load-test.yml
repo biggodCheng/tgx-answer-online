@@ -1,0 +1,196 @@
+# Load Test Configuration for Artillery
+# Tests the system under concurrent user load
+
+config:
+  target: "http://localhost:3000"
+  phases:
+    # Ramp up to 100 users over 2 minutes
+    - duration: 120
+      arrivalRate: 1
+      name: "Warm up"
+
+    # Peak load - 1000 concurrent users
+    - duration: 300
+      arrivalRate: 10
+      name: "Peak load"
+
+    # Sustained load - 500 users for 10 minutes
+    - duration: 600
+      arrivalRate: 5
+      name: "Sustained load"
+
+    # Ramp down
+    - duration: 120
+      arrivalRate: 0.5
+      name: "Cool down"
+
+  processor: "./load-test-processor.js"
+
+  # Default headers
+  defaults:
+    headers:
+      Content-Type: "application/json"
+
+scenarios:
+  # User registration and login flow
+  - name: "User Authentication"
+    flow:
+      - post:
+          url: "/api/register"
+          json:
+            username: "{{ $randomString() }}"
+            password: "TestPass123!"
+            email: "test-{{$randomNumber()}}@example.com"
+          capture:
+            - json: "$.token"
+              as: "authToken"
+      - think: 1
+
+      - post:
+          url: "/api/login"
+          json:
+            username: "{{ $randomString() }}"
+            password: "TestPass123!"
+          capture:
+            - json: "$.token"
+              as: "loginToken"
+
+  # Game matching flow
+  - name: "Match Finding"
+    flow:
+      - post:
+          url: "/api/login"
+          json:
+            username: "loadtest-user-{{$randomNumber()}}"
+            password: "TestPass123!"
+          capture:
+            - json: "$.token"
+              as: "authToken"
+      - think: 2
+
+      - post:
+          url: "/api/match/start"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            mode: "1v1"
+            difficulty: "medium"
+          capture:
+            - json: "$.matchId"
+              as: "matchId"
+      - think: 5
+
+      - get:
+          url: "/api/match/status/{{ matchId }}"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+
+  # Battle gameplay flow
+  - name: "Battle Gameplay"
+    flow:
+      - post:
+          url: "/api/login"
+          json:
+            username: "battle-user-{{$randomNumber()}}"
+            password: "TestPass123!"
+          capture:
+            - json: "$.token"
+              as: "authToken"
+
+      # Join a match
+      - post:
+          url: "/api/match/join"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            roomId: "test-room-{{$randomNumber()}}"
+          capture:
+            - json: "$.roomId"
+              as: "roomId"
+      - think: 1
+
+      # Submit answer for 5 questions
+      - loop:
+          count: 5
+          flow:
+            - post:
+                url: "/api/battle/answer"
+                headers:
+                  Authorization: "Bearer {{ authToken }}"
+                json:
+                  roomId: "{{ roomId }}"
+                  questionId: "q-{{$randomNumber()}}"
+                  answerIndex: "{{$randomNumber(0,3)}}"
+                  answerTime: "{{$randomNumber(1000, 10000)}}"
+            - think: "{{ $randomNumber(1, 3) }}"
+
+  # Shop and purchases flow
+  - name: "Shop Transactions"
+    flow:
+      - post:
+          url: "/api/login"
+          json:
+            username: "shop-user-{{$randomNumber()}}"
+            password: "TestPass123!"
+          capture:
+            - json: "$.token"
+              as: "authToken"
+
+      # Get balance
+      - get:
+          url: "/api/shop/balance"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+      - think: 1
+
+      # List items
+      - get:
+          url: "/api/shop/items"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+      - think: 2
+
+      # Make a purchase (10% of users)
+      - if:
+          condition: "{{$randomNumber(1, 10) === 1}}"
+          then:
+            - post:
+                url: "/api/shop/purchase"
+                headers:
+                  Authorization: "Bearer {{ authToken }}"
+                json:
+                  itemId: "item_double_points"
+                  quantity: 1
+                  currency: "coins"
+
+  # Leaderboard queries
+  - name: "Leaderboard Queries"
+    flow:
+      - post:
+          url: "/api/login"
+          json:
+            username: "leaderboard-user-{{$randomNumber()}}"
+            password: "TestPass123!"
+          capture:
+            - json: "$.token"
+              as: "authToken"
+
+      # Query global leaderboard
+      - get:
+          url: "/api/leaderboard/global?limit=50"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+      - think: 2
+
+      # Query friends leaderboard
+      - get:
+          url: "/api/leaderboard/friends?limit=20"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+      - think: 1
+
+      # Query user rank
+      - get:
+          url: "/api/leaderboard/rank/me"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
