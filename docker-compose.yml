@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: quiz-pk-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-quiz_pk_game}
+      MYSQL_USER: ${MYSQL_USER:-quizuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-quizpass}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./tgx-metaverse-server/src/database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    networks:
+      - quiz-pk-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./tgx-metaverse-server
+      dockerfile: Dockerfile
+    container_name: quiz-pk-backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_USER: ${MYSQL_USER:-quizuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-quizpass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-quiz_pk_game}
+      PORT: ${SERVER_PORT:-3001}
+    ports:
+      - "${SERVER_PORT:-3001}:3001"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - quiz-pk-network
+    volumes:
+      - ./tgx-metaverse-server:/app
+      - /app/node_modules
+      - /app/dist
+
+volumes:
+  mysql_data:
+    driver: local
+
+networks:
+  quiz-pk-network:
+    driver: bridge
