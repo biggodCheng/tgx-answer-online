@@ -139,13 +139,34 @@ CREATE TABLE IF NOT EXISTS mistake_questions (
     user_id INT NOT NULL,
     question_id VARCHAR(50) NOT NULL,
     wrong_answer VARCHAR(255),
+    wrong_count INT DEFAULT 1,
+    last_wrong_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    first_wrong_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    consecutive_correct INT DEFAULT 0,
+    weight FLOAT DEFAULT 1.0,
     reviewed BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     INDEX idx_user_id (user_id),
     INDEX idx_question_id (question_id),
     INDEX idx_reviewed (reviewed),
+    INDEX idx_weight (weight),
     UNIQUE KEY unique_user_question (user_id, question_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Season archive table
+CREATE TABLE IF NOT EXISTS season_archive (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    season_id VARCHAR(50) NOT NULL,
+    player_id INT NOT NULL,
+    rank INT NOT NULL,
+    score INT NOT NULL,
+    archived_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (player_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_season_id (season_id),
+    INDEX idx_player_id (player_id),
+    INDEX idx_rank (rank),
+    UNIQUE KEY unique_season_player (season_id, player_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Create initial admin user (password: admin123, change in production)

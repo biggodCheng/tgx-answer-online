@@ -3,8 +3,12 @@ export interface MistakeQuestion {
     userId: number;
     questionId: string;
     wrongAnswer: string;
+    wrongCount: number;
+    lastWrongAt: Date;
+    firstWrongAt: Date;
+    consecutiveCorrect: number;
+    weight: number;
     reviewed: boolean;
-    createdAt: Date;
 }
 
 export interface MistakeAddReq {
@@ -41,5 +45,50 @@ export interface MistakeReviewReq {
 export interface MistakeReviewRes {
     success: boolean;
     mistake?: MistakeQuestion;
+    error?: string;
+}
+
+export interface MistakePracticeReq {
+    userId: number;
+    questionId: string;
+    isCorrect: boolean;
+}
+
+export interface MistakePracticeRes {
+    success: boolean;
+    result?: {
+        questionId: string;
+        isCorrect: boolean;
+        consecutiveCorrect: number;
+        shouldRemove: boolean;
+    };
+    error?: string;
+}
+
+export interface MistakeStatsReq {
+    userId: number;
+}
+
+export interface MistakeStatsRes {
+    success: boolean;
+    stats?: {
+        totalWrongQuestions: number;
+        highPriorityCount: number;
+        mediumPriorityCount: number;
+        lowPriorityCount: number;
+        reviewedCount: number;
+        unreviewedCount: number;
+    };
+    error?: string;
+}
+
+export interface MistakeGetPrioritizedReq {
+    userId: number;
+    limit?: number;
+}
+
+export interface MistakeGetPrioritizedRes {
+    success: boolean;
+    questionId?: string;
     error?: string;
 }

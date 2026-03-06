@@ -12,6 +12,8 @@ import {
     calculateAnswerResult,
     calculateBattleScores
 } from '../shared/protocols/quizPk/utils/BattleCalculator';
+import { WrongQuestionService } from './WrongQuestionService';
+import { LeaderboardService } from './LeaderboardService';
 
 /**
  * BattleService - Manages battle rooms and real-time synchronization
@@ -20,6 +22,23 @@ export class BattleService {
     private rooms: Map<string, BattleRoom> = new Map();
     private playerRoomMap: Map<string, string> = new Map(); // playerId -> roomId
     private questionCache: Map<string, Question[]> = new Map();
+    private wrongQuestionService: WrongQuestionService | null = null;
+    private leaderboardService: LeaderboardService | null = null;
+
+    /**
+     * Set services for integration
+     */
+    setServices(services: {
+        wrongQuestionService?: WrongQuestionService;
+        leaderboardService?: LeaderboardService;
+    }): void {
+        if (services.wrongQuestionService) {
+            this.wrongQuestionService = services.wrongQuestionService;
+        }
+        if (services.leaderboardService) {
+            this.leaderboardService = services.leaderboardService;
+        }
+    }
 
     /**
      * Create a new battle room
@@ -217,6 +236,18 @@ export class BattleService {
             consecutiveCorrect: player.consecutiveCorrect
         });
 
+        // Track wrong question if answer is incorrect
+        if (!isCorrect && this.wrongQuestionService) {
+            // Try to add to wrong questions (async, don't await)
+            this.wrongQuestionService.addWrongQuestion({
+                userId: parseInt(playerId),
+                questionId: room.currentQuestion.id,
+                wrongAnswer: `Option ${answerIndex}`
+            }).catch(err => {
+                console.error('Failed to track wrong question:', err);
+            });
+        }
+
         // Update player state
         player.lastAnswerTime = answerTime;
         player.consecutiveCorrect = answerResult.combo;
@@ -360,6 +391,20 @@ export class BattleService {
             duration,
             endedAt: Date.now()
         };
+
+        // Update leaderboards for all players (async, don't await)
+        if (this.leaderboardService) {
+            playerResults.forEach(playerResult => {
+                this.leaderboardService!.updateBattleStats({
+                    playerId: playerResult.playerId,
+                    nickname: playerResult.nickname,
+                    score: playerResult.score,
+                    isVictory: playerResult.result === 'victory'
+                }).catch(err => {
+                    console.error(`Failed to update leaderboard for player ${playerResult.playerId}:`, err);
+                });
+            });
+        }
 
         // Clean up room after delay
         setTimeout(() => {
