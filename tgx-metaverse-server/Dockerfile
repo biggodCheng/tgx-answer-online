@@ -1,30 +1,33 @@
-FROM node
+FROM node:20-alpine
 
-# 使用淘宝 NPM 镜像（国内机器构建推荐启用）
-# RUN npm config set registry https://registry.npm.taobao.org/
+# Install build dependencies
+RUN apk add --no-cache python3 make g++
 
-# npm install
-ADD package*.json /src/
-WORKDIR /src
-RUN npm i
+# Set working directory
+WORKDIR /app
 
-# build
-ADD . /src
+# Copy package files
+COPY package*.json ./
+COPY tsconfig.json ./
+COPY tsrpc.config.ts ./
+
+# Install dependencies
+RUN npm ci
+
+# Copy source code
+COPY src ./src
+
+# Build the project
 RUN npm run build
 
-# clean
+# Install production dependencies only
 RUN npm prune --production
 
-# move
-RUN rm -rf /app \
-    && mv dist /app \
-    && mv node_modules /app/ \
-    && rm -rf /src
+# Set environment
+ENV NODE_ENV=production
 
-# ENV
-ENV NODE_ENV production
+# Expose port
+EXPOSE 3001
 
-EXPOSE 3000
-
-WORKDIR /app
-CMD node index.js
+# Start the application
+CMD ["node", "index.js"]
