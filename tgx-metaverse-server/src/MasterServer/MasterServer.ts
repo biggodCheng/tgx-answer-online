@@ -6,10 +6,13 @@ import { useAdminToken } from "../models/flows/useAdminToken";
 import { ResCreateSubWorld } from "../shared/protocols/masterServer/PtlCreateSubWorld";
 import { ReqStartMatch, ResStartMatch } from "../shared/protocols/masterServer/PtlStartMatch";
 import { MsgUpdateSubWorldState } from "../shared/protocols/worldServer/admin/MsgUpdateSubWorldState";
+import { MsgMatchFound } from "../shared/protocols/masterServer/PtlMatchFound";
 import { serviceProto, ServiceType } from "../shared/protocols/serviceProto_masterServer";
 import { serviceProto as serviceProto_worldServer, ServiceType as ServiceType_World } from "../shared/protocols/serviceProto_worldServer";
 import { useSsoWs } from "../models/flows/useToken";
 import { DBUserInfo, UserDB } from "./UserDB";
+import { MatchService } from "../services/MatchService";
+import { RedisManager } from "../services/RedisManager";
 
 export interface MasterServerOptions {
     port: number
@@ -30,6 +33,15 @@ export class MasterServer {
         subWorldMap: Map<string, { subWorldId: string, subWorldConfigId: string }>,
     }[] = [];
 
+    /** Redis manager */
+    redisManager?: RedisManager;
+
+    /** Match service */
+    matchService?: MatchService;
+
+    /** Matching connections for sending notifications */
+    private matchingConnections: Map<string, BaseConnection<ServiceType>> = new Map();
+
     constructor(public readonly options: MasterServerOptions) {
         // Flows
         useAdminToken(this.server);
@@ -38,6 +50,20 @@ export class MasterServer {
 
     async init() {
         await this.server.autoImplementApi(path.resolve(__dirname, './api'));
+
+        // Initialize Redis
+        this.redisManager = RedisManager.getInstance(this.logger);
+        try {
+            await this.redisManager.connect();
+        } catch (error) {
+            this.logger.error('[Redis] Failed to connect, match service will be unavailable:', error);
+        }
+
+        // Initialize Match Service
+        if (this.redisManager.isReady()) {
+            this.matchService = new MatchService(this.redisManager.getClient(), this.logger);
+            this.logger.log('[MatchService] Initialized');
+        }
     }
 
     async start() {
@@ -56,6 +82,21 @@ export class MasterServer {
 
         // 定时执行匹配
         this.startMatch();
+
+        // Start new match service processing
+        if (this.matchService) {
+            this.startNewMatch();
+        }
+    }
+
+    // Add matching connection
+    addMatchingConnection(userId: string, conn: BaseConnection<ServiceType>) {
+        this.matchingConnections.set(userId, conn);
+    }
+
+    // Remove matching connection
+    removeMatchingConnection(userId: string) {
+        this.matchingConnections.delete(userId);
     }
 
     //the world servers call this to register themselves.
@@ -134,7 +175,73 @@ export class MasterServer {
         return worldServers;
     }
 
-    // #region 匹配相关
+    // #region 新匹配系统
+    /** 新匹配系统处理循环 */
+    async startNewMatch() {
+        if (!this.matchService) return;
+
+        try {
+            const matches = await this.matchService.processMatching();
+
+            // Send match found notifications
+            for (const match of matches) {
+                const conn1 = this.matchingConnections.get(match.player1.userId);
+                const conn2 = this.matchingConnections.get(match.player2.userId);
+
+                const msg: MsgMatchFound = {
+                    matchId: match.matchId,
+                    player1: {
+                        userId: match.player1.userId,
+                        userName: match.player1.userName,
+                        skillRating: match.player1.skillRating,
+                        isBot: match.player1.isBot
+                    },
+                    player2: {
+                        userId: match.player2.userId,
+                        userName: match.player2.userName,
+                        skillRating: match.player2.skillRating,
+                        isBot: match.player2.isBot
+                    },
+                    stage: match.stage
+                };
+
+                // Send to player 1
+                if (conn1 && conn1.status === ConnectionStatus.Opened) {
+                    await conn1.sendMsg('MatchFound', msg);
+                }
+
+                // Send to player 2 (only if not a bot)
+                if (conn2 && conn2.status === ConnectionStatus.Opened && !match.player2.isBot) {
+                    await conn2.sendMsg('MatchFound', msg);
+                }
+
+                // Clean up connections
+                this.matchingConnections.delete(match.player1.userId);
+                if (!match.player2.isBot) {
+                    this.matchingConnections.delete(match.player2.userId);
+                }
+            }
+
+            // Log stats
+            const stats = await this.matchService.getStats();
+            this.logger.log(`[MatchStats] Stage1: ${stats.stage1}, Stage2: ${stats.stage2}, Stage3: ${stats.stage3}, Active: ${stats.active}`);
+
+        } catch (e) {
+            this.server.logger.error('[MatchService Error]', e);
+        }
+
+        // Schedule next processing (run every 1 second for responsive matching)
+        setTimeout(() => { this.startNewMatch() }, 1000);
+    }
+
+    // Get queue size for a stage
+    async getMatchQueueSize(stage: 1 | 2 | 3): Promise<number> {
+        if (!this.matchService) return 0;
+        return await this.matchService.getQueueSize(stage);
+    }
+    // #endregion
+
+    // #region 旧匹配系统 (保留兼容)
     /** 待匹配队列 */
     matchQueue = new Set<ApiCallHttp<ReqStartMatch, ResStartMatch>>();
 

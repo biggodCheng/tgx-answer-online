@@ -10,6 +10,11 @@ export interface DBUserInfo {
     name?: string;
     visualId?: number;
     subWorldId?: string;
+    skillRating?: number;  // Player skill rating for matchmaking (default 1000)
+    totalMatches?: number;
+    wins?: number;
+    losses?: number;
+    winRate?: number;
 }
 
 let userDB = {} as any;
@@ -74,6 +79,11 @@ export class UserDB {
             password: encodePassword(password),
             uid: uuid.v4(),
             subWorldId: '',
+            skillRating: 1000,  // Default skill rating for new users
+            totalMatches: 0,
+            wins: 0,
+            losses: 0,
+            winRate: 0
         };
         userDB[account] = newUser;
         userDBUid[newUser.uid] = newUser;
